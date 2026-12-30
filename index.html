@@ -1,0 +1,273 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>地铁次卡划算计算器</title>
+  <style>
+    * {
+      box-sizing: border-box;
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    }
+
+    body {
+      max-width: 720px;
+      margin: 24px auto;
+      padding: 16px;
+      background: #f7f8fa;
+      color: #222;
+    }
+
+    .card {
+      background: #fff;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 2px 8px #00000010;
+      margin-bottom: 16px;
+    }
+
+    h2 {
+      margin-top: 0;
+    }
+
+    .row {
+      margin: 12px 0;
+    }
+
+    label {
+      display: block;
+      margin-bottom: 6px;
+      color: #444;
+    }
+
+    input {
+      width: 100%;
+      padding: 10px;
+      border: 1px solid #ddd;
+      border-radius: 8px;
+      font-size: 16px;
+    }
+
+    button {
+      padding: 10px 18px;
+      background: #2563eb;
+      color: white;
+      border: none;
+      border-radius: 8px;
+      font-size: 16px;
+      cursor: pointer;
+    }
+
+    button:hover {
+      background: #1d4ed8;
+    }
+
+    .result {
+      line-height: 1.7;
+    }
+
+    .item {
+      padding: 10px;
+      border-radius: 8px;
+      margin: 8px 0;
+      background: #f0f7ff;
+    }
+
+    .best {
+      background: #dcfce7;
+      border: 1px solid #86efac;
+    }
+
+    .note {
+      color: #666;
+      font-size: 13px;
+      margin-top: 12px;
+    }
+
+    @media (max-width: 480px) {
+      body {
+        margin: 8px auto;
+        padding: 12px;
+      }
+
+      .card {
+        padding: 16px;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h2>地铁次卡划算计算器（30天周期）</h2>
+
+    <div class="row">
+      <label for="price">单程票价（元）</label>
+      <input id="price" type="number" min="0.01" step="0.01" placeholder="例如 5.00">
+    </div>
+
+    <div class="row">
+      <label for="totalTimes">30 天内总乘坐次数</label>
+      <input id="totalTimes" type="number" min="1" step="1" placeholder="一共坐多少次">
+    </div>
+
+    <div class="row">
+      <button id="calculateButton" type="button">开始计算</button>
+    </div>
+
+    <div class="note">
+      散票优惠按原价累计金额满 90 元后，后续乘车按 9 折计算。
+    </div>
+  </div>
+
+  <div class="card result" id="out" aria-live="polite">
+    输入票价和乘坐次数后，点击“开始计算”。
+  </div>
+
+  <script>
+    const plans = [
+      { name: "35次 / 190元", count: 35, cost: 190 },
+      { name: "45次 / 210元", count: 45, cost: 210 },
+      { name: "60次 / 270元", count: 60, cost: 270 }
+    ];
+
+    // 散票计算：原价累计金额满 90 元后，后续乘车按 9 折计算。
+    function calcNormal(unitPrice, times) {
+      let sumOrigin = 0;
+      let pay = 0;
+
+      for (let i = 0; i < times; i++) {
+        sumOrigin += unitPrice;
+        pay += sumOrigin <= 90 ? unitPrice : unitPrice * 0.9;
+      }
+
+      return pay;
+    }
+
+    // 购买次卡，超过次卡次数的部分按散票规则计算。
+    function calcPlan(unitPrice, totalTimes, plan) {
+      if (totalTimes <= plan.count) {
+        return plan.cost;
+      }
+
+      const over = totalTimes - plan.count;
+      return plan.cost + calcNormal(unitPrice, over);
+    }
+
+    // 查找首次不比散票贵的乘坐次数。
+    function findBreakEven(unitPrice, plan) {
+      for (let times = 1; times <= 200; times++) {
+        const normalCost = calcNormal(unitPrice, times);
+        const planCost = calcPlan(unitPrice, times, plan);
+
+        if (planCost <= normalCost) {
+          return times;
+        }
+      }
+
+      return ">200";
+    }
+
+    function saveInput() {
+      try {
+        localStorage.setItem("metroPrice", document.getElementById("price").value);
+        localStorage.setItem("metroTimes", document.getElementById("totalTimes").value);
+      } catch (error) {
+        // 浏览器禁用本地存储时，不影响计算功能。
+      }
+    }
+
+    function loadInput() {
+      try {
+        const price = localStorage.getItem("metroPrice");
+        const times = localStorage.getItem("metroTimes");
+
+        if (price !== null) {
+          document.getElementById("price").value = price;
+        }
+        if (times !== null) {
+          document.getElementById("totalTimes").value = times;
+        }
+      } catch (error) {
+        // 浏览器禁用本地存储时，忽略已保存的输入。
+      }
+    }
+
+    function calc() {
+      const unit = Number.parseFloat(document.getElementById("price").value);
+      const total = Number.parseInt(document.getElementById("totalTimes").value, 10);
+      const output = document.getElementById("out");
+
+      if (!Number.isFinite(unit) || !Number.isInteger(total) || unit <= 0 || total <= 0) {
+        output.textContent = "请输入有效的单程票价和乘坐次数。";
+        return;
+      }
+
+      saveInput();
+
+      const normalCost = calcNormal(unit, total);
+      const results = plans.map(plan => {
+        const planCost = calcPlan(unit, total, plan);
+        return {
+          ...plan,
+          planCost,
+          saving: normalCost - planCost,
+          breakEven: findBreakEven(unit, plan)
+        };
+      });
+
+      const bestSaving = Math.max(...results.map(result => result.saving));
+      const bestPlan = bestSaving > 0
+        ? results.find(result => result.saving === bestSaving)
+        : null;
+
+      let html = `
+        <div>不购买次卡总花费：<strong>${normalCost.toFixed(2)} 元</strong></div>
+      `;
+
+      for (const result of results) {
+        let tip;
+
+        if (result.saving > 0) {
+          tip = `✅ 省 ${result.saving.toFixed(2)} 元`;
+        } else if (result.saving < 0) {
+          tip = `❌ 多花 ${(-result.saving).toFixed(2)} 元`;
+        } else {
+          tip = "持平";
+        }
+
+        const isBest = bestPlan && result.name === bestPlan.name;
+
+        html += `
+          <div class="item ${isBest ? "best" : ""}">
+            <div>
+              <strong>${result.name}</strong>
+              ｜单次均价：${(result.cost / result.count).toFixed(2)} 元
+            </div>
+            <div>该方案总花费：${result.planCost.toFixed(2)} 元，${tip}</div>
+            <div>盈亏平衡次数：≥ ${result.breakEven} 次才划算</div>
+          </div>
+        `;
+      }
+
+      if (bestPlan) {
+        html += `
+          <div style="margin-top:12px;font-weight:bold;">
+            👉 推荐优先选：${bestPlan.name}
+          </div>
+        `;
+      } else {
+        html += `
+          <div style="margin-top:12px;font-weight:bold;">
+            👉 当前情况，不建议购买任何次卡
+          </div>
+        `;
+      }
+
+      output.innerHTML = html;
+    }
+
+    document.getElementById("calculateButton").addEventListener("click", calc);
+    loadInput();
+  </script>
+</body>
+</html>
